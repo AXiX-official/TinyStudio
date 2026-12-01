@@ -4,5 +4,6 @@ public enum Game
 {
     Normal,
     GF2,
-    PerpetualNovelty
+    PerpetualNovelty,
+    AzurPromilia
 }

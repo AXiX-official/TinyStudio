@@ -10,7 +10,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Collections;
 using Avalonia.Controls;
-using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TinyStudio.Games.GF2;
@@ -35,7 +34,7 @@ namespace TinyStudio.ViewModels;
 public partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     private readonly SettingsService _settingsService;
-    private readonly Settings _settings;
+    public Settings Settings { get; }
     private IFileSystem _fileSystem;
     private AssetManager _assetManager;
 
@@ -95,88 +94,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     #region File
 
-    [RelayCommand]
-    private async Task LoadFile()
-    {
-        var files = await _window!.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Load File",
-            AllowMultiple = true,
-            // An archive is read like any other input, so it is offered as a filter and not as a second command; "any
-            // file" stays first because picking one loose file is still the common case.
-            FileTypeFilter =
-            [
-                new("any file") { Patterns = ["*"] },
-                new("unity files and archives") { Patterns = ["*.unity3d", "*.bundle", "*.assets", "*.zip", "*.apk"] }
-            ]
-        });
-        
-        if (files.Any())
-        {
-            await LoadFilesFromPathsAsync(files.Select(f => f.Path.LocalPath));
-        }
-        else
-        {
-            LogStatus("File loading canceled.");
-        }
-    }
-    
-    [RelayCommand]
-    private async Task LoadFolder()
-    {
-        var folders = await _window!.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = "Load Folder",
-            AllowMultiple = false
-        });
-        
-        if (folders.Any())
-        {
-            var folderPath = folders[0].Path.LocalPath;
-            var filePaths = Directory.GetFiles(folderPath, "*", SearchOption.AllDirectories);
-            await LoadFilesFromPathsAsync(filePaths);
-        }
-        else
-        {
-            LogStatus("Folder loading canceled.");
-        }
-    }
-
-    [RelayCommand]
-    private async Task LoadFileList()
-    {
-        var files = await _window!.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Load FileList",
-            AllowMultiple = false,
-            FileTypeFilter = [new("FileList") { Patterns = [ "*.txt" ] }]
-        });
-        
-        if (files.Any())
-        {
-            var folder = await _window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "Choose Directory",
-                AllowMultiple = false
-            });
-
-            var baseDirectory = folder.Any() ? folder[0].Path.LocalPath : string.Empty;
-            
-            await using FileStream fs = new FileStream(files[0].Path.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using StreamReader reader = new StreamReader(fs);
-            var filePath = new List<string>();
-            while (await reader.ReadLineAsync() is {} line)
-            {
-                filePath.Add(Path.Combine(baseDirectory, line));
-            }
-            await LoadFilesFromPathsAsync(filePath);
-        }
-        else
-        {
-            LogStatus("File loading canceled.");
-        }
-    }
-
     public async Task LoadFilesFromPathsAsync(IEnumerable<string> paths)
     {
         Reset();
@@ -198,6 +115,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 }), 
                 TimeSpan.FromMilliseconds(100));
             
+            // FileSystem level load
             LogStatus($"Starting to load {pathList.Count} files.");
             var startTime = Stopwatch.StartNew();
             var virtualFiles = await _fileSystem.LoadAsync(pathList, progress);
@@ -206,21 +124,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
             LoadedFiles = new(virtualFiles);
             
+            // AssetManager level load
             LogStatus($"Starting to load bundle file from {virtualFiles.Count} virtual files.");
             startTime.Restart();
             await _assetManager.LoadAsync(virtualFiles, true, progress);
             progress.Flush();
             LogStatus($"Loaded bundle files in {startTime.Elapsed.TotalSeconds:F2} seconds.");
-            LogDecoding();
             LogSkippedInputs();
             
+            // Loading Assets
             LogStatus("Loading Assets...");
             startTime.Restart();
             ProgressValue = 50;
-            
             var assets = new AssetWrapper[_assetManager.LoadedAssets.Count];
             var assetWrapperToAssetMap = new ConcurrentDictionary<long, AssetWrapper>();
-
             Parallel.ForEach(
                 Enumerable.Range(0, _assetManager.LoadedAssets.Count),
                 (i, _) =>
@@ -230,26 +147,23 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                     assets[i] = wrapper;
                     assetWrapperToAssetMap.TryAdd(asset.PathId, wrapper);
                 });
-            
             LogStatus($"Loaded {assets.Length} Assets in {startTime.Elapsed.TotalSeconds:F2} seconds.");
             ProgressValue = 100;
             progress.Flush();
             startTime.Restart();
             
+            // Building Scene Hierarchy
             LogStatus("Building Scene Hierarchy...");
-            
             await BuildSceneHierarchy(assetWrapperToAssetMap, progress);
-            
             LogStatus($"Built Scene Hierarchy in {startTime.Elapsed.TotalSeconds:F2} seconds.");
             progress.Flush();
+            
             foreach (var selectableType in AssetTypes)
                 selectableType.PropertyChanged -= OnSelectableTypePropertyChanged;
             AssetTypes.Clear();
-            
             var all = new SelectableType("All", true);
             all.PropertyChanged += OnSelectableTypePropertyChanged;
             AssetTypes.Add(all);
-            
             var distinctTypes = assets.Select(a => a.TypeName).Distinct().OrderBy(t => t);
             foreach (var typeName in distinctTypes)
             {
@@ -396,164 +310,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     
     #endregion
 
-    #region Options
-    
-    [ObservableProperty] 
-    private string _defaultUnityVersion = string.Empty;
-
-    [RelayCommand]
-    private async Task SetUnityCnKey()
-    {
-        var viewModel = new UnityCNKeyWindowViewModel();
-        var result = await viewModel.ShowDialogAsync(_window!);
-    
-        if (result != null)
-        {
-            UnityAsset.NET.Setting.DefaultUnityCNKey = result.Key;
-        }
-    }
-    
-    partial void OnDefaultUnityVersionChanged(string value)
-    {
-        UnityAsset.NET.Setting.DefaultUnityVerion = value;
-        LogService.Info($"Default Unity Version set to {value}");
-    }
-    
-    [RelayCommand]
-    private void Setting()
-    {
-        
-    }
-    
-    public IReadOnlyList<Game> AvailableGames { get; } = Enum.GetValues<Game>();
-
-    [ObservableProperty]
-    private Game _currentGame;
-
-    partial void OnCurrentGameChanged(Game value)
-    {
-        Reset();
-        _settings.GameType = value;
-        _settingsService.SaveSettings(_settings);
-
-        _fileSystem = CreateFileSystem(value);
-        _assetManager = new AssetManager(_fileSystem, options: UnitySessionOptions);
-    
-        LogService.Info($"Game type set to {value}.");
-    }
-    
-    [ObservableProperty]
-    private bool _isPreviewEnabled;
-    
-    [ObservableProperty]
-    private bool _isDumpEnabled;
-    
-    [RelayCommand]
-    private void TogglePreview()
-    {
-        if (_previewTab == null) return;
-
-        if (ViewTabs.Contains(_previewTab))
-        {
-            ViewTabs.Remove(_previewTab);
-            IsPreviewEnabled = false;
-        }
-        else
-        {
-            ViewTabs.Add(_previewTab);
-            SelectedViewTab = _previewTab;
-            IsPreviewEnabled = true;
-        }
-        _settings.EnablePreview = IsPreviewEnabled;
-        _settingsService.SaveSettings(_settings);
-    }
-    
-    [RelayCommand]
-    private void ToggleDump()
-    {
-        
-        if (_dumpTab != null && ViewTabs.Contains(_dumpTab))
-        {
-            if (_dumpTab == null) return;
-            ViewTabs.Remove(_dumpTab);
-            _dumpViewModel?.SetText(string.Empty);
-            _dumpViewModel = null;
-            _dumpTab = null;
-            IsDumpEnabled = false;
-        }
-        else
-        {
-            _dumpViewModel = new DumpViewModel();
-            _dumpTab = new TabItemViewModel
-            {
-                Header = "Dump",
-                Content = new DumpView { DataContext = _dumpViewModel }
-            };
-            ViewTabs.Add(_dumpTab);
-            SelectedViewTab = _dumpTab;
-            _dumpViewModel.UpdateDumpContent(SelectedAsset);
-            IsDumpEnabled = true;
-        }
-        _settings.EnableDump = IsDumpEnabled;
-        _settingsService.SaveSettings(_settings);
-    }
-
-    #endregion
-
-    #region Debug
-
-    public IReadOnlyList<SelectableLogLevel> AvailableLevels { get; } = Enum.GetValues<LogLevel>().Select(l => new SelectableLogLevel(l, isEnabled: l != LogLevel.Error)).ToList();
-
-    private bool _internalUpdate;
-    
-    private void OnSelectableLogLevelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(SelectableLogLevel.IsSelected) || _internalUpdate)
-            return;
-
-        if (sender is SelectableLogLevel changedItem)
-        {
-            var min = changedItem.IsSelected ? changedItem.Level : (LogLevel)Math.Min((int)changedItem.Level + 1, (int)LogLevel.Error);
-            if (_consoleLogViewModel != null)
-            {
-                _consoleLogViewModel.MinimumLevel = min;
-            }
-            _settings.ConsoleLogLevel = min;
-            _settingsService.SaveSettings(_settings);
-            _internalUpdate = true;
-            foreach (var selectableLogLevel in AvailableLevels)
-            {
-                selectableLogLevel.IsSelected = selectableLogLevel.Level >= min;
-            }
-            _internalUpdate = false;
-        }
-    }
-    
-    [ObservableProperty]
-    private bool _isConsoleVisible;
-    
-    [RelayCommand]
-    private void ToggleConsole()
-    {
-        if (_consoleTab == null) return;
-
-        if (ViewTabs.Contains(_consoleTab))
-        {
-            ViewTabs.Remove(_consoleTab);
-            IsConsoleVisible = false;
-        }
-        else
-        {
-            ViewTabs.Add(_consoleTab);
-            SelectedViewTab = _consoleTab;
-            IsConsoleVisible = true;
-        }
-        _settings.EnableConsole = IsConsoleVisible;
-        _settingsService.SaveSettings(_settings);
-    }
-
-    #endregion
-
     #region AssetListView
 
     private bool _isUpdatingAssetTypes;
@@ -623,7 +379,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 _prevSelectedAsset?.Release();
             }
             _prevSelectedAsset = value;*/
-            if (IsDumpEnabled)
+            if (Settings.EnableDump)
             {
                 _dumpViewModel?.UpdateDumpContent(SelectedAsset);
             }
@@ -660,34 +416,21 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         };
         
         _settingsService = new SettingsService();
-        _settings = _settingsService.LoadSettings();
-        _currentGame = _settings.GameType;
+        Settings = _settingsService.LoadSettings();
+        Settings.PropertyChanged += OnSettingsPropertyChanged;
 
-        _fileSystem = CreateFileSystem(CurrentGame);
+        _fileSystem = CreateFileSystem(Settings.GameType);
         _assetManager = new AssetManager(_fileSystem, options: UnitySessionOptions);
         _previewControl = PreviewerFactory.GetPreview(null, _assetManager);
         
-        IsPreviewEnabled = _settings.EnablePreview;
-        IsDumpEnabled = _settings.EnableDump;
-        IsConsoleVisible = _settings.EnableConsole;
-
         _assetsWorkspace = new();
         
         InitializeTabs();
-        foreach (var selectableLogLevel in AvailableLevels)
-            selectableLogLevel.PropertyChanged += OnSelectableLogLevelPropertyChanged;
         if (_consoleLogViewModel != null)
         {
-            _consoleLogViewModel.MinimumLevel = _settings.ConsoleLogLevel;
+            _consoleLogViewModel.MinimumLevel = Settings.ConsoleLogLevel;
         }
-        // Initializing the selection only reflects the loaded settings; it must not
-        // trigger OnSelectableLogLevelPropertyChanged, which writes settings back
-        // to disk (a permission/lock failure there used to crash startup).
-        _internalUpdate = true;
-        var selectedLevel = AvailableLevels.FirstOrDefault(l => l.Level == _settings.ConsoleLogLevel);
-        if (selectedLevel != null)
-            selectedLevel.IsSelected = true;
-        _internalUpdate = false;
+        InitSelectLogLevel();
     }
 
     /// <summary>
@@ -703,29 +446,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             Game.GF2 => new Gf2Transform(),
             Game.PerpetualNovelty => new PerpetualNoveltyTransform(),
-            Game.Normal => null,
-            _ => throw new ArgumentOutOfRangeException(nameof(game), game, null)
+            _ => null
         };
 
         IReadOnlyList<IVirtualFileTransform> transforms =
             _gameTransform is null ? [] : [_gameTransform];
 
-        return new ZipFileSystem(new DirectFileSystem(ReportError), transforms);
-    }
-
-    /// <summary>
-    /// What the game's decoder worked out about this input. It is worth a log line: a game update changes these numbers,
-    /// and the number it changed to is the first thing that explains a load that suddenly fails.
-    /// </summary>
-    private void LogDecoding()
-    {
-        switch (_gameTransform)
-        {
-            case PerpetualNoveltyTransform perpetualNovelty:
-                LogService.Info(
-                    $"PerpetualNovelty: {perpetualNovelty.MaskedLength} bytes masked after each bundle header.");
-                break;
-        }
+        return new ZipFileSystem(new DirectFileSystem(), ReportError, transforms);
     }
 
     /// <summary>
@@ -749,7 +476,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void UpdatePreviewControl(AssetWrapper? toPreviewAsset = null)
     {
-        if (!IsPreviewEnabled)
+        if (!Settings.EnablePreview)
         {
             PreviewControl = PreviewerFactory.GetPreview(null, _assetManager);
             return;
@@ -804,15 +531,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Content = new ConsoleLogView { DataContext = _consoleLogViewModel }
         };
 
-        if (IsPreviewEnabled)
+        if (Settings.EnablePreview)
         {
             ViewTabs.Add(_previewTab);
         }
-        if (IsDumpEnabled)
+        if (Settings.EnableDump)
         {
             ViewTabs.Add(_dumpTab);
         }
-        if (IsConsoleVisible)
+        if (Settings.EnableConsole)
         {
             ViewTabs.Add(_consoleTab);
         }

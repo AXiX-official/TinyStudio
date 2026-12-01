@@ -86,7 +86,7 @@ public partial class MainWindowViewModel
     {
         if (SelectedFileTab!.Content is not Workspace)
             return;
-        if (IsDumpEnabled)
+        if (Settings.EnableDump)
         {
             _dumpViewModel?.UpdateDumpContent(SelectedAssetWorkspace);
         }

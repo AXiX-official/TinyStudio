@@ -12,6 +12,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnityAsset.NET.Core", "Unit
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnityAsset.NET.BundleFiles", "UnityAsset.NET\UnityAsset.NET.BundleFiles\UnityAsset.NET.BundleFiles.csproj", "{7D3A1944-4A78-49B9-8ED4-207338443B0C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnityAsset.NET.AssetHelper", "UnityAsset.NET\UnityAsset.NET.AssetHelper\UnityAsset.NET.AssetHelper.csproj", "{0CCD8283-A423-4D58-9DD0-429A49BB7C6E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -42,5 +44,9 @@ Global
 		{7D3A1944-4A78-49B9-8ED4-207338443B0C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7D3A1944-4A78-49B9-8ED4-207338443B0C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7D3A1944-4A78-49B9-8ED4-207338443B0C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0CCD8283-A423-4D58-9DD0-429A49BB7C6E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0CCD8283-A423-4D58-9DD0-429A49BB7C6E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0CCD8283-A423-4D58-9DD0-429A49BB7C6E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0CCD8283-A423-4D58-9DD0-429A49BB7C6E}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

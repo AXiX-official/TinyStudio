@@ -44,7 +44,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Specify Game: " VerticalAlignment="Center"/>
                             <ComboBox ItemsSource="{Binding AvailableGames}"
-                                      SelectedItem="{Binding CurrentGame}"
+                                      SelectedItem="{Binding Settings.GameType}"
                                       AutoScrollToSelectedItem="True"
                                       Width="100"
                                       Margin="5,0"/>
@@ -52,28 +52,27 @@
                     </MenuItem.Header>
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="Enable Preview" ToggleType="CheckBox" IsChecked="{Binding IsPreviewEnabled}" Command="{Binding TogglePreviewCommand}"/>
-                <MenuItem Header="Enable Dump" ToggleType="CheckBox" IsChecked="{Binding IsDumpEnabled}" Command="{Binding ToggleDumpCommand}"/>
+                <MenuItem Header="Enable Preview" ToggleType="CheckBox" IsChecked="{Binding Settings.EnablePreview}" Command="{Binding TogglePreviewCommand}"/>
+                <MenuItem Header="Enable Dump" ToggleType="CheckBox" IsChecked="{Binding Settings.EnableDump}" Command="{Binding ToggleDumpCommand}"/>
             </MenuItem>
             
             <MenuItem Header="_Debug">
-                <MenuItem Header="Enable Console" ToggleType="CheckBox" IsChecked="{Binding IsConsoleVisible}" Command="{Binding ToggleConsoleCommand}"/>
+                <MenuItem Header="Enable Console" ToggleType="CheckBox" IsChecked="{Binding Settings.EnableConsole}" Command="{Binding ToggleConsoleCommand}"/>
                 <Separator />
                 <MenuItem StaysOpenOnClick="True" Focusable="False">
                     <MenuItem.Header>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Console Log Level: " VerticalAlignment="Center"/>
+                            <TextBlock Text="Minimum Console Log Level: " VerticalAlignment="Center"/>
                         </StackPanel>
                     </MenuItem.Header>
-                    <ListBox ItemsSource="{Binding AvailableLevels}">
-                        <ListBox.ItemTemplate>
+                    <ComboBox ItemsSource="{Binding AvailableLevels}"
+                              SelectedItem="{Binding SelectedLogLevel, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="models:SelectableLogLevel">
-                                <CheckBox Content="{Binding Level}" 
-                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                          IsEnabled="{Binding IsEnabled}"/>
+                                <TextBlock Text="{Binding Level}"/>
                             </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
                 </MenuItem>
             </MenuItem>
             

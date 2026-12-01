@@ -40,8 +40,6 @@ public class SettingsService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Settings are non-critical; a locked or read-only user profile must
-            // never prevent the application from starting.
             LogService.Warning($"Failed to save settings: {ex.Message}");
         }
     }

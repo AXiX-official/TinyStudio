@@ -1,16 +1,25 @@
-using System.Collections.Generic;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace TinyStudio.Models;
 
-public class Settings
+public partial class Settings : ObservableObject
 {
-    public string Theme { get; set; } = "Default";
-    public Game GameType { get; set; } = Game.Normal;
-    public UnityCNKey? UnityCNKey { get; set; }
-    public bool EnableLogCompression { get; set; } = true;
-    public int LogFilesToKeep { get; set; } = 2;
-    public bool EnableDump { get; set; }
-    public bool EnablePreview { get; set; } = true;
-    public bool EnableConsole { get; set; } = true;
-    public LogLevel ConsoleLogLevel { get; set; } = LogLevel.Info;
+    [ObservableProperty]
+    private string _theme = "Default";
+    [ObservableProperty]
+    private Game _gameType = Game.Normal;
+    [ObservableProperty]
+    private UnityCNKey? _unityCNKey;
+    [ObservableProperty]
+    private bool _enableLogCompression = true;
+    [ObservableProperty]
+    private int _logFilesToKeep = 2;
+    [ObservableProperty]
+    private bool _enableDump;
+    [ObservableProperty]
+    private bool _enablePreview = true;
+    [ObservableProperty]
+    private bool _enableConsole = true;
+    [ObservableProperty]
+    private LogLevel _consoleLogLevel = LogLevel.Info;
 }
