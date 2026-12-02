@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia.Controls;
 using TinyStudio.Models;
 using UnityAsset.NET;
@@ -17,21 +18,31 @@ public static class PreviewerFactory
         new DefaultPreviewer()
     ];
 
+    private static long _currentVersion;
+
+    internal static long CurrentVersion => Interlocked.Read(ref _currentVersion);
+
     public static Control GetPreview(AssetWrapper? asset, AssetManager assetManager)
     {
+        var request = new PreviewRequest(Interlocked.Increment(ref _currentVersion));
+
         if (asset == null)
         {
+            foreach (var previewer in Previewers)
+            {
+                previewer.CleanContext();
+            }
             return new TextBlock { Text = "Select an asset to see the preview." };
         }
 
-        var previewer = Previewers.First(p => p.CanHandle(asset));
-        foreach (var preview in Previewers)
+        var selected = Previewers.First(p => p.CanHandle(asset));
+        foreach (var other in Previewers)
         {
-            if (preview != previewer)
+            if (other != selected)
             {
-                preview.CleanContext();
+                other.CleanContext();
             }
         }
-        return previewer.CreatePreview(asset, assetManager);
+        return selected.CreatePreview(asset, assetManager, request);
     }
 }

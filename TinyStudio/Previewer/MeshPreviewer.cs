@@ -1,9 +1,11 @@
 using System;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using TinyStudio.Models;
 using TinyStudio.Previewer.Mesh;
+using TinyStudio.Service;
 using TinyStudio.Views;
 using UnityAsset.NET;
 using UnityAsset.NET.AssetHelper;
@@ -20,22 +22,49 @@ public class MeshPreviewer : IPreviewer
         return asset.TypeName == "Mesh";
     }
 
-    public Control CreatePreview(AssetWrapper asset, AssetManager assetManager)
+    public Control CreatePreview(AssetWrapper asset, AssetManager assetManager, PreviewRequest request)
     {
-        if (!CanHandle(asset))
-        {
-            return new TextBlock { Text = "Not a mesh." };
-        }
         _meshPreview ??= new MeshPreview();
-        var processedMesh = MeshHelper.GetProcessedMesh(assetManager, (IMesh)asset.Value, asset.Endianness);
-        _meshPreview.MeshData = processedMesh;
+        
+        _ = FillAsync(asset, assetManager, _meshPreview, request);
+
         return _meshPreview;
     }
 
     public void CleanContext()
     {
-        if (_meshPreview != null)
-            _meshPreview.MeshData = null;
+        _meshPreview?.SetMesh(null, null);
+    }
+
+    private static async Task FillAsync(AssetWrapper asset, AssetManager assetManager, MeshPreview preview, PreviewRequest request)
+    {
+        if (!request.IsCurrent)
+        {
+            return;
+        }
+
+        try
+        {
+            var (processedMesh, meshData) = await Task.Run(() =>
+            {
+                var processed = MeshHelper.GetProcessedMesh(assetManager, (IMesh)asset.Value, asset.Endianness);
+                return (processed, GetMeshData(processed));
+            });
+
+            if (!request.IsCurrent)
+            {
+                return;
+            }
+
+            preview.SetMesh(processedMesh, meshData);
+        }
+        catch (Exception ex)
+        {
+            if (request.IsCurrent)
+            {
+                LogService.Error($"Failed to preview {asset.Name}: {ex.Message}", ex);
+            }
+        }
     }
 
     public static MeshData GetMeshData(MeshHelper.ProcessedMesh processedMesh)

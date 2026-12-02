@@ -7,6 +7,6 @@ namespace TinyStudio.Previewer;
 public interface IPreviewer
 {
     bool CanHandle(AssetWrapper asset);
-    Control CreatePreview(AssetWrapper asset, AssetManager assetManager);
+    Control CreatePreview(AssetWrapper asset, AssetManager assetManager, PreviewRequest request);
     void CleanContext() { }
 }

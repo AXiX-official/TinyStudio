@@ -11,7 +11,7 @@ public class DefaultPreviewer : IPreviewer
         return true;
     }
 
-    public Control CreatePreview(AssetWrapper asset, AssetManager assetManager)
+    public Control CreatePreview(AssetWrapper asset, AssetManager assetManager, PreviewRequest request)
     {
         return new TextBlock { Text = "Preview not available for this asset type." };
     }

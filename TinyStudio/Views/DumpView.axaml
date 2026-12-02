@@ -1,4 +1,4 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -8,6 +8,7 @@
              x:Class="TinyStudio.Views.DumpView"
              x:DataType="vm:DumpViewModel">
     <avaloniaEdit:TextEditor 
+        x:Name="Editor"
         Document="{Binding DumpDocument, Mode=OneWay}"
         IsReadOnly="True"
         IsModified="False"

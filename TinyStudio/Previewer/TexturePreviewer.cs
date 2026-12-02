@@ -11,7 +11,6 @@ using TinyStudio.Views;
 using UnityAsset.NET;
 using UnityAsset.NET.AssetHelper;
 using UnityAsset.NET.Enums;
-using UnityAsset.NET.FileSystem;
 using UnityAsset.NET.Types.PreDefined.Interfaces;
 
 namespace TinyStudio.Previewer;
@@ -19,31 +18,18 @@ namespace TinyStudio.Previewer;
 public class TexturePreviewer : IPreviewer
 {
     private ZoomableImageView? _zoomableImageView;
+
     public bool CanHandle(AssetWrapper asset)
     {
-        return asset.TypeName == "Texture2D" || asset.TypeName == "Sprite";
+        return asset.TypeName is "Texture2D" or "Sprite";
     }
 
-    public Control CreatePreview(AssetWrapper asset, AssetManager assetManager)
+    public Control CreatePreview(AssetWrapper asset, AssetManager assetManager, PreviewRequest request)
     {
-        if (!CanHandle(asset))
-        {
-            return new TextBlock { Text = "Not a texture." };
-        }
-
         _zoomableImageView ??= new ZoomableImageView();
 
-        if (asset.Value is ITexture2D texture2D)
-        {
-            _ = asset.GetVirtualFile(out var src);
-            _ = LoadTextureAsync(texture2D, src, assetManager, _zoomableImageView);
-        }
-        else if (asset.Value is ISprite sprite)
-        {
-            _ = asset.GetVirtualFile(out var src);
-            _ = LoadSpriteAsync(sprite, src, assetManager, _zoomableImageView);
-        }
-        
+        _ = FillAsync(asset, assetManager, _zoomableImageView, request);
+
         return _zoomableImageView;
     }
     
@@ -52,26 +38,72 @@ public class TexturePreviewer : IPreviewer
         _zoomableImageView?.CleanContext();
     }
 
-    private static async Task LoadTextureAsync(ITexture2D texture2D, IVirtualFileInfo? src, AssetManager assetManager, ZoomableImageView zoomableImageView)
+    private readonly record struct Decoded(byte[]? Pixels, int Width, int Height, SKBitmap? Sprite, string Info);
+
+    private static async Task FillAsync(AssetWrapper asset, AssetManager assetManager, ZoomableImageView view, PreviewRequest request)
     {
-        var (pixelData, width, height) = await Task.Run(() =>
+        if (!request.IsCurrent)
+        {
+            return;
+        }
+
+        view.SetInfo($"Decoding {asset.TypeName} ...");
+
+        try
+        {
+            var decoded = await Task.Run(() => Decode(asset, assetManager));
+
+            if (!request.IsCurrent)
+            {
+                decoded.Sprite?.Dispose();
+                return;
+            }
+
+            if (decoded.Sprite is { } sprite)
+            {
+                using (sprite)
+                {
+                    await LoadImageAsync(sprite, view);
+                }
+            }
+            else
+            {
+                await LoadImageAsync(decoded.Pixels ?? [], decoded.Width, decoded.Height, view);
+            }
+
+            view.SetInfo(decoded.Info);
+        }
+        catch (Exception ex)
+        {
+            if (request.IsCurrent)
+            {
+                view.SetInfo($"Failed to decode {asset.TypeName}: {ex.Message}");
+            }
+        }
+    }
+
+    private static Decoded Decode(AssetWrapper asset, AssetManager assetManager)
+    {
+        _ = asset.GetVirtualFile(out var src);
+
+        if (asset.Value is ITexture2D texture2D)
         {
             var data = assetManager.DecodeTexture2D(texture2D, src);
             FlipVertical(data, texture2D.m_Width, texture2D.m_Height, 4);
-            return (data, texture2D.m_Width, texture2D.m_Height);
-        });
+            var info = $"Width: {texture2D.m_Width}\nHeight: {texture2D.m_Height}\nFormat: {((TextureFormat)texture2D.m_TextureFormat).ToString()}";
+            return new Decoded(data, texture2D.m_Width, texture2D.m_Height, null, info);
+        }
 
-        await LoadImageAsync(pixelData, width, height, zoomableImageView);
+        if (asset.Value is ISprite sprite)
+        {
+            var image = assetManager.DecodeSpriteToImage(sprite, src);
+            var info = $"Width: {image.Width}\nHeight: {image.Height}";
+            return new Decoded(null, image.Width, image.Height, image, info);
+        }
 
-        zoomableImageView.SetInfo($"Width: {texture2D.m_Width}\nHeight: {texture2D.m_Height}\nFormat: {((TextureFormat)texture2D.m_TextureFormat).ToString()}");
+        throw new InvalidOperationException($"Not a texture or a sprite: {asset.TypeName}.");
     }
-    
-    private static async Task LoadSpriteAsync(ISprite sprite, IVirtualFileInfo? src, AssetManager assetManager, ZoomableImageView zoomableImageView)
-    {
-        using var image = await Task.Run(() => assetManager.DecodeSpriteToImage(sprite, src));
-        await LoadImageAsync(image, zoomableImageView);
-    }
-    
+
     private static Task LoadImageAsync(SKBitmap image, ZoomableImageView zoomableImageView)
     {
         var writeableBitmap = new WriteableBitmap(
@@ -126,6 +158,7 @@ public class TexturePreviewer : IPreviewer
         {
             return;
         }
+
         var rowStride = width * bpp;
         var rowBuffer = new byte[rowStride];
         for (var y = 0; y < height / 2; y++)

@@ -22,7 +22,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (value is null) return;
         _consoleLogViewModel?.MinimumLevel = value.Level;
         Settings.ConsoleLogLevel = value.Level;
-        _settingsService.SaveSettings(Settings);
     }
 
     private void InitSelectLogLevel()
@@ -32,18 +31,5 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     }
     
     [RelayCommand]
-    private void ToggleConsole()
-    {
-        if (_consoleTab == null) return;
-
-        if (ViewTabs.Contains(_consoleTab))
-        {
-            ViewTabs.Remove(_consoleTab);
-        }
-        else
-        {
-            ViewTabs.Add(_consoleTab);
-            SelectedViewTab = _consoleTab;
-        }
-    }
+    private void ToggleConsole() => Settings.EnableConsole = !Settings.EnableConsole;
 }

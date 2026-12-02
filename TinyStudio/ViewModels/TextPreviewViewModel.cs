@@ -1,6 +1,9 @@
+using System;
 using System.Text;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using TinyStudio.Models;
 using UnityAsset.NET.Types.PreDefined.Interfaces;
 
 namespace TinyStudio.ViewModels;
@@ -13,7 +16,8 @@ public enum TextPreviewMode
 
 public partial class TextPreviewViewModel : ViewModelBase
 {
-    private readonly byte[] _scriptBytes;
+    private readonly AssetWrapper _asset;
+    private byte[]? _scriptBytes;
 
     [ObservableProperty]
     private string? _textContent;
@@ -22,14 +26,12 @@ public partial class TextPreviewViewModel : ViewModelBase
     private TextPreviewMode _currentMode;
     
     [ObservableProperty]
-    private string _toggleButtonText;
-
-    public TextPreviewViewModel(ITextAsset textAsset)
+    private string _toggleButtonText = string.Empty;
+    
+    public TextPreviewViewModel(AssetWrapper asset)
     {
-        _scriptBytes = Encoding.UTF8.GetBytes(textAsset.m_Script);
-        _currentMode = IsReadableText(_scriptBytes) ? TextPreviewMode.Text : TextPreviewMode.Hex;
-        _toggleButtonText = "";
-        UpdateContent();
+        _asset = asset;
+        _ = LoadAsync();
     }
 
     [RelayCommand]
@@ -39,8 +41,39 @@ public partial class TextPreviewViewModel : ViewModelBase
         UpdateContent();
     }
 
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var (bytes, mode) = await Task.Run(() =>
+            {
+                if (_asset.Value is not ITextAsset textAsset)
+                {
+                    throw new InvalidOperationException($"Not a TextAsset: {_asset.TypeName}.");
+                }
+
+                var data = Encoding.UTF8.GetBytes(textAsset.m_Script);
+                return (data, IsReadableText(data) ? TextPreviewMode.Text : TextPreviewMode.Hex);
+            });
+
+            _scriptBytes = bytes;
+            CurrentMode = mode;
+            UpdateContent();
+        }
+        catch (Exception ex)
+        {
+            TextContent = $"Failed to read {_asset.TypeName}: {ex.Message}";
+            ToggleButtonText = string.Empty;
+        }
+    }
+
     private void UpdateContent()
     {
+        if (_scriptBytes is null)
+        {
+            return;
+        }
+
         TextContent = CurrentMode == TextPreviewMode.Text ? Encoding.UTF8.GetString(_scriptBytes) : ToHexString(_scriptBytes);
         ToggleButtonText = CurrentMode == TextPreviewMode.Text ? "View as Hex" : "View as Text";
     }

@@ -372,20 +372,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     
     partial void OnSelectedAssetChanged(AssetWrapper? value)
     {
-        if (SelectedFileTab?.Content is not Workspace)
+        if (SelectedFileTab?.Content is Workspace)
         {
-            /*if (_prevSelectedAsset?.Size >= 0x1000000)
-            {
-                _prevSelectedAsset?.Release();
-            }
-            _prevSelectedAsset = value;*/
-            if (Settings.EnableDump)
-            {
-                _dumpViewModel?.UpdateDumpContent(SelectedAsset);
-            }
-            SelectedAsset?.OnPropertyChanged(nameof(AssetWrapper.Name));
-            UpdatePreviewControl(value);
+            return;
         }
+
+        RefreshDump();
+        SelectedAsset?.OnPropertyChanged(nameof(AssetWrapper.Name));
+        UpdatePreviewControl(value);
     }
 
     #endregion
@@ -484,6 +478,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         PreviewControl = PreviewerFactory.GetPreview(toPreviewAsset, _assetManager);
     }
     
+    private AssetWrapper? CurrentSelectedAsset
+        => SelectedFileTab?.Content is Workspace ? SelectedAssetWorkspace : SelectedAsset;
+    
+    private void RefreshDump()
+    {
+        if (!Settings.EnableDump || _dumpViewModel is null)
+        {
+            return;
+        }
+
+        _dumpViewModel.UpdateDumpContent(CurrentSelectedAsset);
+    }
+    
     private void InitializeTabs()
     {
         FileTabs.Add(new TabItemViewModel
@@ -516,14 +523,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Content = new PreviewView { DataContext = this }
         };
         
-        _dumpViewModel = new DumpViewModel();
-
-        _dumpTab = new TabItemViewModel
-        {
-            Header = "Dump",
-            Content = new DumpView { DataContext = _dumpViewModel }
-        };
-
         _consoleLogViewModel = new ConsoleLogViewModel();
         _consoleTab = new TabItemViewModel
         {
@@ -531,20 +530,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Content = new ConsoleLogView { DataContext = _consoleLogViewModel }
         };
 
-        if (Settings.EnablePreview)
-        {
-            ViewTabs.Add(_previewTab);
-        }
-        if (Settings.EnableDump)
-        {
-            ViewTabs.Add(_dumpTab);
-        }
-        if (Settings.EnableConsole)
-        {
-            ViewTabs.Add(_consoleTab);
-        }
-
         SelectedFileTab = FileTabs.FirstOrDefault();
+        
+        ApplyPreviewTabState();
+        ApplyDumpTabState();
+        ApplyConsoleTabState();
+
         SelectedViewTab = ViewTabs.FirstOrDefault();
     }
     

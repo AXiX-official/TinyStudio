@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -44,46 +45,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public IReadOnlyList<Game> AvailableGames { get; } = Enum.GetValues<Game>();
     
     [RelayCommand]
-    private void TogglePreview()
-    {
-        if (_previewTab == null) return;
+    private void TogglePreview() => Settings.EnablePreview = !Settings.EnablePreview;
 
-        if (ViewTabs.Contains(_previewTab))
-        {
-            ViewTabs.Remove(_previewTab);
-        }
-        else
-        {
-            ViewTabs.Add(_previewTab);
-            SelectedViewTab = _previewTab;
-        }
-    }
-    
     [RelayCommand]
-    private void ToggleDump()
-    {
-        
-        if (_dumpTab != null && ViewTabs.Contains(_dumpTab))
-        {
-            if (_dumpTab == null) return;
-            ViewTabs.Remove(_dumpTab);
-            _dumpViewModel?.SetText(string.Empty);
-            _dumpViewModel = null;
-            _dumpTab = null;
-        }
-        else
-        {
-            _dumpViewModel = new DumpViewModel();
-            _dumpTab = new TabItemViewModel
-            {
-                Header = "Dump",
-                Content = new DumpView { DataContext = _dumpViewModel }
-            };
-            ViewTabs.Add(_dumpTab);
-            SelectedViewTab = _dumpTab;
-            _dumpViewModel.UpdateDumpContent(SelectedAsset);
-        }
-    }
+    private void ToggleDump() => Settings.EnableDump = !Settings.EnableDump;
     
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -101,7 +66,93 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 OnUnityCNKeyChanged(Settings.UnityCNKey);
                 break;
             }
+            case nameof(Settings.EnablePreview):
+            {
+                ApplyPreviewTabState();
+                break;
+            }
+            case nameof(Settings.EnableDump):
+            {
+                ApplyDumpTabState();
+                break;
+            }
+            case nameof(Settings.EnableConsole):
+            {
+                ApplyConsoleTabState();
+                break;
+            }
         }
+    }
+    
+    private void ApplyViewTabState(TabItemViewModel? tab, bool visible)
+    {
+        if (tab is null)
+        {
+            return;
+        }
+
+        if (visible)
+        {
+            if (ViewTabs.Contains(tab))
+            {
+                return;
+            }
+
+            ViewTabs.Add(tab);
+            SelectedViewTab = tab;
+            return;
+        }
+
+        if (!ViewTabs.Remove(tab))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(SelectedViewTab, tab))
+        {
+            SelectedViewTab = ViewTabs.FirstOrDefault();
+        }
+    }
+
+    private void ApplyPreviewTabState()
+    {
+        ApplyViewTabState(_previewTab, Settings.EnablePreview);
+        UpdatePreviewControl(CurrentSelectedAsset);
+    }
+
+    private void ApplyDumpTabState()
+    {
+        if (!Settings.EnableDump)
+        {
+            if (_dumpTab is not null)
+            {
+                ApplyViewTabState(_dumpTab, false);
+            }
+
+            // A dump still running would otherwise outlive the tab and write into a view model nobody can see.
+            _dumpViewModel?.Dispose();
+            _dumpViewModel = null;
+            _dumpTab = null;
+            return;
+        }
+
+        if (_dumpTab is null)
+        {
+            _dumpViewModel = new DumpViewModel();
+            _dumpTab = new TabItemViewModel
+            {
+                Header = "Dump",
+                Content = new DumpView { DataContext = _dumpViewModel }
+            };
+        }
+
+        ApplyViewTabState(_dumpTab, true);
+        RefreshDump();
+    }
+
+    private void ApplyConsoleTabState()
+    {
+        ApplyViewTabState(_consoleTab, Settings.EnableConsole);
     }
 
     private void OnGameTypeChanged(Game gameType)

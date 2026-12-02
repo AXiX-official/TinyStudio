@@ -20,6 +20,7 @@ public partial class MainWindowViewModel
     
     public void Dispose()
     {
+        _dumpViewModel?.Dispose();
         _assetManager.Dispose();
     }
 

@@ -84,12 +84,12 @@ public partial class MainWindowViewModel
     
     partial void OnSelectedAssetWorkspaceChanged(AssetWrapper? value)
     {
-        if (SelectedFileTab!.Content is not Workspace)
-            return;
-        if (Settings.EnableDump)
+        if (SelectedFileTab?.Content is not Workspace)
         {
-            _dumpViewModel?.UpdateDumpContent(SelectedAssetWorkspace);
+            return;
         }
+
+        RefreshDump();
         SelectedAsset?.OnPropertyChanged(nameof(AssetWrapper.Name));
         UpdatePreviewControl(value);
     }
