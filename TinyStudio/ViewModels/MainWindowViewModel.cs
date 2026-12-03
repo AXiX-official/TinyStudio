@@ -5,7 +5,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Collections;
@@ -525,20 +524,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void ShowOriginalFile(AssetWrapper asset)
+    private async Task ShowOriginalFile(AssetWrapper asset)
     {
         if (!asset.GetVirtualFile(out var file))
         {
             LogService.Error("No source file linked to selected asset.");
             return;
         }
-
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return;
-
-        // An asset inside an archive is named "archive:entry", which no shell verb can open, so the archive is selected
-        // instead. A Windows path carries a colon of its own, so the candidates are probed from the last one backwards.
-        var source = FindOnDisk(file!.Path);
+        
+        var source = FindOnDisk(file.Path);
         if (source is null)
         {
             LogService.Error($"The source of {file.Path} is no longer on disk.");
@@ -546,9 +540,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         if (!string.Equals(source, file.Path, StringComparison.Ordinal))
+        {
             LogStatus($"{file.Path} lives inside {Path.GetFileName(source)}.");
+        }
 
-        Process.Start("explorer.exe", $"/select,\"{source}\"");
+        if (!await FileManagerLauncher.RevealAsync(source))
+        {
+            LogService.Error($"Could not open a file manager for '{source}'.");
+        }
     }
 
     /// <summary>
