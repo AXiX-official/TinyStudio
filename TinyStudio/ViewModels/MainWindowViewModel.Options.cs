@@ -160,6 +160,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _fileSystem = CreateFileSystem(gameType);
         _assetManager = new AssetManager(_fileSystem, options: UnitySessionOptions);
 
+        ApplyGameProfile(gameType);
+    }
+    
+    private void ApplyGameProfile(Game gameType)
+    {
         switch (gameType)
         {
             case Game.AzurPromilia:
@@ -179,7 +184,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 break;
             }
         }
-        
+
         LogService.Info($"Game type set to {gameType}.");
     }
 

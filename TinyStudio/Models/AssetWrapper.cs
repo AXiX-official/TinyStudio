@@ -1,5 +1,6 @@
-﻿    using System.ComponentModel;
+    using System.ComponentModel;
     using System.Diagnostics.CodeAnalysis;
+    using System.Windows.Input;
     using UnityAsset.NET;
     using UnityAsset.NET.FileSystem;
     using UnityAsset.NET.IO;
@@ -32,6 +33,23 @@ public class AssetWrapper : INotifyPropertyChanged
     public Endianness Endianness => m_Asset.SourceFile.Header.Endianness;
     
     public SceneNode? SceneNode {get; set;}
+
+    /// <summary>
+    /// The commands this row's context menu runs.
+    /// </summary>
+    /// <remarks>
+    /// A context menu is shown in a popup, so the only route back to the view model is a parent lookup through
+    /// <c>DataContext</c> — a nullable path, which has to be bound late (and cast by hand) because nobody can prove it
+    /// resolves. Carrying the commands on the row keeps the menu's bindings compiled, the same way
+    /// <c>UnityCNKeyItem</c> carries its own commands. They are the view model's command instances, not copies.
+    /// </remarks>
+    public required ICommand AddToWorkspaceCommand { get; init; }
+
+    /// <inheritdoc cref="AddToWorkspaceCommand"/>
+    public required ICommand ShowOriginalFileCommand { get; init; }
+
+    /// <inheritdoc cref="AddToWorkspaceCommand"/>
+    public required ICommand RemoveFromWorkspaceCommand { get; init; }
 
     public AssetWrapper(Asset asset)
     {

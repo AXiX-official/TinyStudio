@@ -19,10 +19,13 @@ public partial class MainWindowViewModel
     private DataGridCollectionView _filteredAssetsWorkspace;
     
     private List<AssetWrapper> _assetsWorkspace;
-    
-    public ObservableCollection<SelectableType> AssetTypesWorkspace { get; private set; } = new();
+
+    public TypeFilterViewModel TypeFilterWorkspace { get; }
+
     private readonly AssetFilter _assetFilterWorkspace = new();
-    
+
+    private readonly Debouncer _searchWorkspaceDebouncer = new(TimeSpan.FromMilliseconds(150));
+
     [ObservableProperty]
     private bool _useRegexWorkspace;
     
@@ -36,9 +39,7 @@ public partial class MainWindowViewModel
     {
         SelectedAssetWorkspace = null;
         SearchTextWorkspace = string.Empty;
-        foreach (var selectableType in AssetTypesWorkspace)
-            selectableType.PropertyChanged -= OnSelectableTypeWorkspacePropertyChanged;
-        AssetTypesWorkspace = new();
+        TypeFilterWorkspace.Reset(Array.Empty<string>());
         _assetsWorkspace = new();
         _assetFilterWorkspace.Reset();
         SelectedAssetsWorkspace = new();
@@ -53,16 +54,17 @@ public partial class MainWindowViewModel
         return item is AssetWrapper asset && _assetFilterWorkspace.Matches(asset);
     }
     
-    partial void OnSearchTextWorkspaceChanged(string value)
-    {
-        _assetFilterWorkspace.UpdateSearchFilter(value, UseRegexWorkspace);
-        FilteredAssetsWorkspace.Refresh();
-    }
+    partial void OnSearchTextWorkspaceChanged(string value) => ScheduleWorkspaceSearchRefresh();
 
-    partial void OnUseRegexWorkspaceChanged(bool value)
+    partial void OnUseRegexWorkspaceChanged(bool value) => ScheduleWorkspaceSearchRefresh();
+    
+    private void ScheduleWorkspaceSearchRefresh()
     {
-        _assetFilterWorkspace.UpdateSearchFilter(SearchTextWorkspace, value);
-        FilteredAssetsWorkspace.Refresh();
+        _searchWorkspaceDebouncer.Run(() =>
+        {
+            _assetFilterWorkspace.UpdateSearchFilter(SearchTextWorkspace, UseRegexWorkspace);
+            FilteredAssetsWorkspace.Refresh();
+        });
     }
     
     [RelayCommand]
@@ -76,9 +78,7 @@ public partial class MainWindowViewModel
         var type = asset.TypeName;
         if (_assetsWorkspace.All(a => a.TypeName != type))
         {
-            var selectableType = AssetTypesWorkspace.FirstOrDefault(t => t.TypeName == type);
-            selectableType!.PropertyChanged -= OnSelectableTypeWorkspacePropertyChanged;
-            AssetTypesWorkspace.Remove(selectableType);
+            TypeFilterWorkspace.Remove(type);
         }
     }
     
@@ -92,46 +92,5 @@ public partial class MainWindowViewModel
         RefreshDump();
         SelectedAsset?.OnPropertyChanged(nameof(AssetWrapper.Name));
         UpdatePreviewControl(value);
-    }
-
-    private bool _isUpdatingAssetTypesWorkspace;
-    
-    private void OnSelectableTypeWorkspacePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(SelectableType.IsSelected) || _isUpdatingAssetTypesWorkspace)
-            return;
-
-        try
-        {
-            _isUpdatingAssetTypesWorkspace = true;
-            if (sender is SelectableType { TypeName: "All" } allType)
-            {
-                var selectAll = allType.IsSelected;
-                foreach (var type in AssetTypesWorkspace)
-                    type.IsSelected = selectAll;
-                _assetFilter.UpdateTypeFilter(AssetTypesWorkspace.Where(t => t.IsSelected && t.TypeName != "All").Select(t => t.TypeName).ToHashSet(), selectAll);
-                if (selectAll)
-                    FilteredAssetsWorkspace.Refresh();
-            }
-            else
-            {
-                var all = AssetTypesWorkspace.FirstOrDefault(t => t.TypeName == "All");
-                if (all is null) return;
-                if (AssetTypesWorkspace.Skip(1).Any(t => !t.IsSelected))
-                {
-                    all.IsSelected = false;
-                }
-                else if (AssetTypesWorkspace.Skip(1).All(t => t.IsSelected))
-                {
-                    all.IsSelected = true;
-                }
-                _assetFilterWorkspace.UpdateTypeFilter(AssetTypesWorkspace.Where(t => t.IsSelected && t.TypeName != "All").Select(t => t.TypeName).ToHashSet(), all.IsSelected);
-                FilteredAssetsWorkspace.Refresh();
-            }
-        }
-        finally
-        {
-            _isUpdatingAssetTypesWorkspace = false;
-        }
     }
 }

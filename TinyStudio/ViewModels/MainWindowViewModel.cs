@@ -68,9 +68,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     
     [ObservableProperty]
     private DataGridCollectionView _filteredAssets;
-    
-    public ObservableCollection<SelectableType> AssetTypes { get; private set; } = new();
+
     private readonly AssetFilter _assetFilter = new();
+
+    public TypeFilterViewModel TypeFilter { get; }
+
+    private readonly Debouncer _searchDebouncer = new(TimeSpan.FromMilliseconds(150));
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -138,12 +141,22 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             ProgressValue = 50;
             var assets = new AssetWrapper[_assetManager.LoadedAssets.Count];
             var assetWrapperToAssetMap = new ConcurrentDictionary<long, AssetWrapper>();
+            
+            var addToWorkspace = AddToWorkspaceCommand;
+            var showOriginalFile = ShowOriginalFileCommand;
+            var removeFromWorkspace = RemoveFromWorkspaceCommand;
+
             Parallel.ForEach(
                 Enumerable.Range(0, _assetManager.LoadedAssets.Count),
                 (i, _) =>
                 {
                     var asset = _assetManager.LoadedAssets[i];
-                    var wrapper = new AssetWrapper(asset);
+                    var wrapper = new AssetWrapper(asset)
+                    {
+                        AddToWorkspaceCommand = addToWorkspace,
+                        ShowOriginalFileCommand = showOriginalFile,
+                        RemoveFromWorkspaceCommand = removeFromWorkspace
+                    };
                     assets[i] = wrapper;
                     assetWrapperToAssetMap.TryAdd(asset.PathId, wrapper);
                 });
@@ -158,20 +171,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             LogStatus($"Built Scene Hierarchy in {startTime.Elapsed.TotalSeconds:F2} seconds.");
             progress.Flush();
             
-            foreach (var selectableType in AssetTypes)
-                selectableType.PropertyChanged -= OnSelectableTypePropertyChanged;
-            AssetTypes.Clear();
-            var all = new SelectableType("All", true);
-            all.PropertyChanged += OnSelectableTypePropertyChanged;
-            AssetTypes.Add(all);
-            var distinctTypes = assets.Select(a => a.TypeName).Distinct().OrderBy(t => t);
-            foreach (var typeName in distinctTypes)
-            {
-                var selectableType = new SelectableType(typeName, true);
-                selectableType.PropertyChanged += OnSelectableTypePropertyChanged;
-                AssetTypes.Add(selectableType);
-            }
-            
+            var distinctTypes = assets.Select(a => a.TypeName).Distinct();
+            TypeFilter.Reset(distinctTypes);
+
             FilteredAssets = new DataGridCollectionView(assets)
             {
                 Filter = FilterAssets
@@ -312,57 +314,17 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     #region AssetListView
 
-    private bool _isUpdatingAssetTypes;
+    partial void OnSearchTextChanged(string value) => ScheduleSearchRefresh();
 
-    private void OnSelectableTypePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    partial void OnUseRegexChanged(bool value) => ScheduleSearchRefresh();
+    
+    private void ScheduleSearchRefresh()
     {
-        if (e.PropertyName != nameof(SelectableType.IsSelected) || _isUpdatingAssetTypes)
-            return;
-
-        try
+        _searchDebouncer.Run(() =>
         {
-            _isUpdatingAssetTypes = true;
-            if (sender is SelectableType { TypeName: "All" } allType)
-            {
-                var selectAll = allType.IsSelected;
-                foreach (var type in AssetTypes)
-                    type.IsSelected = selectAll;
-                _assetFilter.UpdateTypeFilter(AssetTypes.Where(t => t.IsSelected && t.TypeName != "All").Select(t => t.TypeName).ToHashSet(), selectAll);
-                if (selectAll)
-                    FilteredAssets.Refresh();
-            }
-            else
-            {
-                var all = AssetTypes.FirstOrDefault(t => t.TypeName == "All");
-                if (all is null) return;
-                if (AssetTypes.Skip(1).Any(t => !t.IsSelected))
-                {
-                    all.IsSelected = false;
-                }
-                else if (AssetTypes.Skip(1).All(t => t.IsSelected))
-                {
-                    all.IsSelected = true;
-                }
-                _assetFilter.UpdateTypeFilter(AssetTypes.Where(t => t.IsSelected && t.TypeName != "All").Select(t => t.TypeName).ToHashSet(), all.IsSelected);
-                FilteredAssets.Refresh();
-            }
-        }
-        finally
-        {
-            _isUpdatingAssetTypes = false;
-        }
-    }
-
-    partial void OnSearchTextChanged(string value)
-    {
-        _assetFilter.UpdateSearchFilter(value, UseRegex);
-        FilteredAssets.Refresh();
-    }
-
-    partial void OnUseRegexChanged(bool value)
-    {
-        _assetFilter.UpdateSearchFilter(SearchText, value);
-        FilteredAssets.Refresh();
+            _assetFilter.UpdateSearchFilter(SearchText, UseRegex);
+            FilteredAssets.Refresh();
+        });
     }
 
     private bool FilterAssets(object item)
@@ -408,13 +370,28 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             Filter = FilterAssetsWorkspace
         };
-        
+
+        TypeFilter = new TypeFilterViewModel((selectedTypes, selectAll) =>
+        {
+            _assetFilter.UpdateTypeFilter(selectedTypes, selectAll);
+            FilteredAssets.Refresh();
+        });
+
+        TypeFilterWorkspace = new TypeFilterViewModel((selectedTypes, selectAll) =>
+        {
+            _assetFilterWorkspace.UpdateTypeFilter(selectedTypes, selectAll);
+            FilteredAssetsWorkspace.Refresh();
+        });
+
         _settingsService = new SettingsService();
         Settings = _settingsService.LoadSettings();
         Settings.PropertyChanged += OnSettingsPropertyChanged;
 
         _fileSystem = CreateFileSystem(Settings.GameType);
         _assetManager = new AssetManager(_fileSystem, options: UnitySessionOptions);
+        
+        ApplyGameProfile(Settings.GameType);
+
         _previewControl = PreviewerFactory.GetPreview(null, _assetManager);
         
         _assetsWorkspace = new();
@@ -425,6 +402,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             _consoleLogViewModel.MinimumLevel = Settings.ConsoleLogLevel;
         }
         InitSelectLogLevel();
+        
+        _settingsService.SaveSettings(Settings);
     }
 
     /// <summary>
@@ -595,13 +574,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             Filter = FilterAssetsWorkspace
         };
-        var type = asset.TypeName;
-        if (AssetTypesWorkspace.All(s => s.TypeName != type))
-        {
-            SelectableType selectableType = new(type, true);
-            selectableType.PropertyChanged += OnSelectableTypeWorkspacePropertyChanged;
-            AssetTypesWorkspace.Add(selectableType);
-        }
+        TypeFilterWorkspace.Add(asset.TypeName);
     }
 
     partial void OnSelectedFileTabChanged(TabItemViewModel? value)

@@ -59,10 +59,8 @@ public partial class MainWindowViewModel
         UnsubscribeFromSceneNodeEvents(SceneHierarchyNodes);
         SceneHierarchyNodes = new();
         
-        foreach (var selectableType in AssetTypes)
-            selectableType.PropertyChanged -= OnSelectableTypePropertyChanged;
-        AssetTypes = new();
-        
+        TypeFilter.Reset(Array.Empty<string>());
+
         FilteredAssets = new DataGridCollectionView(Array.Empty<AssetWrapper>())
         {
             Filter = FilterAssets

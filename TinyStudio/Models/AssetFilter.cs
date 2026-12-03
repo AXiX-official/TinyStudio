@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace TinyStudio.Models;
@@ -52,7 +51,7 @@ public class AssetFilter
     
     public bool Matches(AssetWrapper asset)
     {
-        if (!_selectAll && _selectedTypes.Any() && !_selectedTypes.Contains(asset.TypeName))
+        if (!_selectAll && !_selectedTypes.Contains(asset.TypeName))
             return false;
 
         if (_regex == null)

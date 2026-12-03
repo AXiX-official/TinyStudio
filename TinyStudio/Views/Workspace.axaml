@@ -9,9 +9,8 @@
              x:DataType="vm:MainWindowViewModel">
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="5" ColumnDefinitions="*,Auto,Auto">
-            <TextBox Watermark="Search... (Press Enter to apply)" Grid.Column="0"
-                     Text="{Binding SearchText, Mode=OneWay}"
-                     KeyDown="SearchTextBox_KeyDown"
+            <TextBox Watermark="Search..." Grid.Column="0"
+                     Text="{Binding SearchTextWorkspace, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      Margin="0,0,5,0"/>
             <CheckBox Grid.Column="1" Content="Regex" 
                       IsChecked="{Binding UseRegexWorkspace, Mode=TwoWay}" 
@@ -19,14 +18,34 @@
             <Button Grid.Column="2" Content="Filter Types" Margin="0,0,5,0" MinWidth="120">
                 <Button.Flyout>
                     <Flyout Placement="BottomEdgeAlignedLeft">
-                        <ListBox ItemsSource="{Binding AssetTypesWorkspace}" MaxHeight="400">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:SelectableType">
-                                    <CheckBox Content="{Binding TypeName}" 
-                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                        <DockPanel Width="320">
+                            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                                <TextBox Grid.Column="0" Watermark="Search types..." Margin="0,0,4,0"
+                                         Text="{Binding TypeFilterWorkspace.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                <Button Grid.Column="1" Content="Clear" MinWidth="56"
+                                        Command="{Binding TypeFilterWorkspace.ClearSearchCommand}"/>
+                            </Grid>
+                            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,*" Margin="0,0,0,4">
+                                <Button Grid.Column="0" Content="Select shown" HorizontalAlignment="Stretch"
+                                        Margin="0,0,2,0" Command="{Binding TypeFilterWorkspace.SelectAllTypesCommand}"
+                                        ToolTip.Tip="Tick every type the search currently lists"/>
+                                <Button Grid.Column="1" Content="Clear shown" HorizontalAlignment="Stretch"
+                                        Margin="2,0,0,0" Command="{Binding TypeFilterWorkspace.ClearTypesCommand}"
+                                        ToolTip.Tip="Untick every type the search currently lists"/>
+                            </Grid>
+                            <TextBlock DockPanel.Dock="Bottom" Text="{Binding TypeFilterWorkspace.Summary}" FontSize="11"
+                                       Opacity="0.7" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                            <ScrollViewer MaxHeight="320">
+                                <ItemsControl ItemsSource="{Binding TypeFilterWorkspace.VisibleTypes}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:SelectableType">
+                                            <CheckBox Content="{Binding TypeName}" FontSize="12" MinHeight="20" Margin="0,1"
+                                                      IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </DockPanel>
                     </Flyout>
                 </Button.Flyout>
             </Button>
@@ -48,7 +67,8 @@
                         <Setter.Value>
                             <ContextMenu>
                                 <MenuItem Header="Remove From Workspace" 
-                                          Command="{Binding $parent[UserControl].DataContext.RemoveFromWorkspaceCommand}"
+                                          x:DataType="models:AssetWrapper"
+                                          Command="{Binding RemoveFromWorkspaceCommand}"
                                           CommandParameter="{Binding}" />
                             </ContextMenu>
                         </Setter.Value>
@@ -66,7 +86,7 @@
                         <TextBlock Text="{Binding Container}" FontSize="12" VerticalAlignment="Center"/>
                     </DataTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="Type" Width="120" MinWidth="60" SortMemberPath="Type">
+                <DataGridTemplateColumn Header="Type" Width="120" MinWidth="60" SortMemberPath="TypeName">
                     <DataTemplate x:DataType="models:AssetWrapper">
                         <TextBlock Text="{Binding TypeName}" FontSize="12" VerticalAlignment="Center"/>
                     </DataTemplate>
