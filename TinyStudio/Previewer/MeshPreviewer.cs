@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -26,6 +29,7 @@ public class MeshPreviewer : IPreviewer
     {
         _meshPreview ??= new MeshPreview();
         
+        _meshPreview.SetMesh(null, null);
         _ = FillAsync(asset, assetManager, _meshPreview, request);
 
         return _meshPreview;
@@ -47,7 +51,7 @@ public class MeshPreviewer : IPreviewer
         {
             var (processedMesh, meshData) = await Task.Run(() =>
             {
-                var processed = MeshHelper.GetProcessedMesh(assetManager, (IMesh)asset.Value, asset.Endianness);
+                var processed = MeshHelper.GetProcessedMesh(assetManager, (IMesh)asset.Value, asset.Endianness, asset.UnityVersion);
                 return (processed, GetMeshData(processed));
             });
 
@@ -67,41 +71,75 @@ public class MeshPreviewer : IPreviewer
         }
     }
 
-    public static MeshData GetMeshData(MeshHelper.ProcessedMesh processedMesh)
+    public static MeshData GetMeshData(MeshHelper.ProcessedMesh mesh)
     {
-        var indices = processedMesh.m_SubMeshes.SelectMany(subMesh => subMesh.m_Indices).ToList();
-        
-        if (processedMesh.m_Vertices.Count == 0 || processedMesh.m_Normals.Count == 0 || indices.Count == 0)
-            throw new Exception("Mesh is missing required data.");
-        
-        float[] vertices = processedMesh.m_Vertices.Chunk(3)
-            .Zip(processedMesh.m_Normals.Chunk(3))
-            .SelectMany(tuple => tuple.First.Concat(tuple.Second))
-            .ToArray();
+        var count = mesh.m_VertexCount;
+        if (count <= 0) throw new InvalidDataException("Mesh has no vertices.");
+        var positionSize = mesh.m_Vertices.Count / count;
+        var normalSize = mesh.m_Normals.Count / count;
+        if (positionSize is not (3 or 4) || mesh.m_Vertices.Count != count * positionSize)
+            throw new InvalidDataException("Mesh positions must contain three or four components per vertex.");
+        if (mesh.m_Normals.Count != 0 && (normalSize is not (3 or 4) || mesh.m_Normals.Count != count * normalSize))
+            throw new InvalidDataException("Mesh normals must contain three or four components per vertex.");
 
-        // Unity is left handed, OpenGL is right handed: mirror X on the CPU so the vertices,
-        // the normals and the bounds all live in the same (rendering) space.
-        for (var i = 0; i < vertices.Length; i += 6)
+        var indexCount = mesh.m_SubMeshes.Sum(s => s.m_Indices.Count);
+        if (indexCount == 0) throw new InvalidDataException("Mesh has no triangles.");
+        var indices = new uint[indexCount];
+        var submeshes = new List<SubMesh>();
+        var cursor = 0;
+        foreach (var source in mesh.m_SubMeshes)
         {
-            vertices[i] = -vertices[i];
-            vertices[i + 3] = -vertices[i + 3];
+            if (source.m_Indices.Count % 3 != 0) throw new InvalidDataException("Mesh triangle indices are incomplete.");
+            submeshes.Add(new SubMesh(cursor, source.m_Indices.Count, submeshes.Count));
+            for (var i = 0; i < source.m_Indices.Count; i += 3)
+            {
+                // Mirroring X changes handedness, so reverse each triangle too.
+                indices[cursor++] = source.m_Indices[i];
+                indices[cursor++] = source.m_Indices[i + 2];
+                indices[cursor++] = source.m_Indices[i + 1];
+            }
         }
+        foreach (var index in indices)
+            if (index >= count) throw new InvalidDataException("Mesh index is outside its vertex buffer.");
 
-        var positionStep = 6;
-        var vbData = MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray();
-        var ibData = MemoryMarshal.AsBytes(indices.ToArray().AsSpan()).ToArray();
-        
-        var layout = new VertexLayout([
-            new VertexElement(VertexSemantic.Position,  VertexFormat.Float3, 0),
-            new VertexElement(VertexSemantic.Normal,    VertexFormat.Float3, 3 * sizeof(float))
-        ]);
-        
+        var vertices = new float[checked(count * 6)];
+        for (var i = 0; i < count; i++)
+        {
+            var p = i * positionSize;
+            var target = i * 6;
+            vertices[target] = -mesh.m_Vertices[p];
+            vertices[target + 1] = mesh.m_Vertices[p + 1];
+            vertices[target + 2] = mesh.m_Vertices[p + 2];
+            if (normalSize != 0)
+            {
+                var n = i * normalSize;
+                vertices[target + 3] = -mesh.m_Normals[n];
+                vertices[target + 4] = mesh.m_Normals[n + 1];
+                vertices[target + 5] = mesh.m_Normals[n + 2];
+            }
+        }
+        if (normalSize == 0)
+        {
+            var normals = new Vector3[count];
+            Vector3 Position(uint i) => new(vertices[i * 6], vertices[i * 6 + 1], vertices[i * 6 + 2]);
+            for (var i = 0; i < indices.Length; i += 3)
+            {
+                var a = indices[i]; var b = indices[i + 1]; var c = indices[i + 2];
+                var normal = Vector3.Cross(Position(b) - Position(a), Position(c) - Position(a));
+                normals[a] += normal; normals[b] += normal; normals[c] += normal;
+            }
+            for (var i = 0; i < count; i++)
+            {
+                var normal = normals[i].LengthSquared() > 1e-20f ? Vector3.Normalize(normals[i]) : Vector3.UnitY;
+                vertices[i * 6 + 3] = normal.X; vertices[i * 6 + 4] = normal.Y; vertices[i * 6 + 5] = normal.Z;
+            }
+        }
+        if (vertices.Any(v => !float.IsFinite(v))) throw new InvalidDataException("Mesh contains non-finite positions or normals.");
         return new MeshData(
-            layout,
-            new VertexBuffer(vbData, processedMesh.m_VertexCount),
-            new IndexBuffer(ibData, indices.Count),
-            [ new SubMesh(0, indices.Count, 0) ],
-            BoundingBox.FromVertices(vertices, positionStep)
-        );
+            new VertexLayout([new VertexElement(VertexSemantic.Position, VertexFormat.Float3, 0), 
+            new VertexElement(VertexSemantic.Normal, VertexFormat.Float3, 3 * sizeof(float))]),
+            new VertexBuffer(MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(), count),
+            new IndexBuffer(MemoryMarshal.AsBytes(indices.AsSpan()).ToArray(), indices.Length),
+            submeshes, BoundingBox.FromVertices(vertices, 6));
     }
 }

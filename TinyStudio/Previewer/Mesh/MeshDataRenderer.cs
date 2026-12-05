@@ -8,7 +8,7 @@ namespace TinyStudio.Previewer.Mesh;
 
 public sealed unsafe class MeshDataRenderer : IDisposable
 {
-    private const int GL_DYNAMIC_DRAW = 0x88E8;
+    private const int GL_UNSIGNED_INT = 0x1405;
     private readonly GlInterface _gl;
     private MeshData? _mesh;
     private bool _dirtyMark = false;
@@ -20,9 +20,7 @@ public sealed unsafe class MeshDataRenderer : IDisposable
             if (_mesh != value)
             {
                 _mesh = value;
-                if (value != null)
-                    _dirtyMark = true;
-                    //UploadMesh(value);
+                _dirtyMark = value != null;
             }
         }
     }
@@ -172,6 +170,9 @@ public sealed unsafe class MeshDataRenderer : IDisposable
     private void UploadMesh(MeshData mesh)
     {
         _vbo = _gl.GenBuffer();
+        if (_vao == 0) _vao = _gl.GenVertexArray();
+        _gl.BindVertexArray(_vao);
+        if (_vbo == 0) _vbo = _gl.GenBuffer();
         fixed (byte* v = mesh.VertexBuffer.Data)
         {
             _gl.BindBuffer(GL_ARRAY_BUFFER, _vbo);
@@ -182,7 +183,7 @@ public sealed unsafe class MeshDataRenderer : IDisposable
                 GL_STATIC_DRAW);
         }
 
-        _ebo = _gl.GenBuffer();
+        if (_ebo == 0) _ebo = _gl.GenBuffer();
         fixed (byte* i = mesh.IndexBuffer.Data)
         {
             _gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, _ebo);
@@ -193,8 +194,6 @@ public sealed unsafe class MeshDataRenderer : IDisposable
                 GL_STATIC_DRAW);
         }
         
-        _vao = _gl.GenVertexArray();
-        _gl.BindVertexArray(_vao);
         var elements = mesh.Layout.Elements;
         for (int slot = 0; slot < elements.Count; slot++)
         {
@@ -245,9 +244,9 @@ public sealed unsafe class MeshDataRenderer : IDisposable
         _gl.ClearColor(0.1f, 0.1f, 0.1f, 1f);
         _gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         
+        _gl.BindVertexArray(_vao);
         _gl.BindBuffer(GL_ARRAY_BUFFER, _vbo);
         _gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, _ebo);
-        _gl.BindVertexArray(_vao);
         
         _gl.UseProgram(_shaderProgram);
         
@@ -280,8 +279,8 @@ public sealed unsafe class MeshDataRenderer : IDisposable
             _gl.DrawElements(
                 GL_TRIANGLES,
                 sm.IndexCount,
-                GL_UNSIGNED_SHORT,
-                sm.IndexStart * 2);
+                GL_UNSIGNED_INT,
+                sm.IndexStart * sizeof(uint));
             CheckError(_gl);
         }
     }
@@ -297,7 +296,5 @@ public sealed unsafe class MeshDataRenderer : IDisposable
         _gl.DeleteBuffer(_ebo);
         _gl.DeleteVertexArray(_vao);
         _gl.DeleteProgram(_shaderProgram );
-        _gl.DeleteShader(_fragmentShader);
-        _gl.DeleteShader(_vertexShader);
     }
 }

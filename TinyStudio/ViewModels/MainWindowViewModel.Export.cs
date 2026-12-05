@@ -72,6 +72,9 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private async Task ExportObj()
     {
+        var asset = CurrentSelectedAsset;
+        var manager = _assetManager;
+        
         var fileType = new FilePickerFileType("Mesh files")
         {
             Patterns = [ "*.obj" ],
@@ -81,7 +84,7 @@ public partial class MainWindowViewModel
         var file = await _window!.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save Obj",
-            SuggestedFileName = SelectedAsset!.Name,
+            SuggestedFileName = asset!.Name,
             DefaultExtension = "obj",
             ShowOverwritePrompt = true,
             FileTypeChoices = [ fileType ]
@@ -95,18 +98,14 @@ public partial class MainWindowViewModel
         
         try
         {
-            var meshPreview = PreviewControl as MeshPreview;
-            if (meshPreview == null)
-                throw new Exception("Current preview is not a mesh.");
-            var processedMesh = meshPreview.MeshData;
-            if (processedMesh == null)
-                throw new Exception("No mesh data available for export.");
-            
-            string fullPath = file.Path.LocalPath;
-            string directoryName = Path.GetDirectoryName(fullPath)!;
-            string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(fullPath);
-            
-            MeshHelper.ExportToObj(processedMesh, directoryName, fileNameWithoutExtension);
+            await Task.Run(() =>
+            {
+                var processedMesh =
+                    MeshHelper.GetProcessedMesh(manager, (IMesh)asset.Value, asset.Endianness, asset.UnityVersion);
+                var fullPath = file.Path.LocalPath;
+                MeshHelper.ExportToObj(processedMesh, Path.GetDirectoryName(fullPath)!,
+                    Path.GetFileNameWithoutExtension(fullPath));
+            });
         
             LogStatus($"obj exported: {file.Path.LocalPath}");
         }

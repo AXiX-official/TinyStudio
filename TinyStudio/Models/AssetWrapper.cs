@@ -1,10 +1,11 @@
-    using System.ComponentModel;
-    using System.Diagnostics.CodeAnalysis;
-    using System.Windows.Input;
-    using UnityAsset.NET;
-    using UnityAsset.NET.FileSystem;
-    using UnityAsset.NET.IO;
-    using UnityAsset.NET.Types.PreDefined;
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
+using System.Windows.Input;
+using UnityAsset.NET;
+using UnityAsset.NET.Files;
+using UnityAsset.NET.FileSystem;
+using UnityAsset.NET.IO;
+using UnityAsset.NET.Types.PreDefined;
 
 namespace TinyStudio.Models;
 
@@ -29,6 +30,8 @@ public class AssetWrapper : INotifyPropertyChanged
     public string SizeStr => _sizeStr ??= Size.ToString();
 
     public string ToDump => m_Asset.Value.ToPlainText();
+    
+    public UnityRevision UnityVersion => m_Asset.SourceFile.Metadata.UnityVersion;
     
     public Endianness Endianness => m_Asset.SourceFile.Header.Endianness;
     
