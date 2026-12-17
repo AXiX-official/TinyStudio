@@ -12,6 +12,7 @@ using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TinyStudio.Games.GF2;
+using TinyStudio.Games.Normal;
 using TinyStudio.Games.PerpetualNovelty;
 using TinyStudio.Models;
 using TinyStudio.Service;
@@ -36,9 +37,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public Settings Settings { get; }
     private IFileSystem _fileSystem;
     private AssetManager _assetManager;
-
-    /// <summary>The selected game's decoding stage, when it has one; kept so its measurements can be logged.</summary>
-    private IVirtualFileTransform? _gameTransform;
 
     private Window? _window;
     private TabItemViewModel? _previewTab;
@@ -414,15 +412,17 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         void ReportError(string path, Exception exception, string errorMessage) => LogService.Error(errorMessage);
 
-        _gameTransform = game switch
+        IReadOnlyList<IVirtualFileTransform> transforms = game switch
         {
-            Game.GF2 => new Gf2Transform(),
-            Game.PerpetualNovelty => new PerpetualNoveltyTransform(),
-            _ => null
+            // Normal mode is the generic path: strip an unrecognised prefix in front of a bundle, then split
+            // contiguous bundles. A bundle at offset zero passes through the first stage unchanged.
+            Game.Normal => [new FakeHeaderTransform(NormalTransforms.GetBundlePrefixLength), new MultipleBundleTransform()],
+            Game.AzurPromilia => [new MultipleBundleTransform(
+                f => f.FileType == FileType.BundleFile && f.Name.EndsWith(".r", StringComparison.OrdinalIgnoreCase))],
+            Game.GF2 => [new Gf2Transform()],
+            Game.PerpetualNovelty => [new PerpetualNoveltyTransform()],
+            _ => []
         };
-
-        IReadOnlyList<IVirtualFileTransform> transforms =
-            _gameTransform is null ? [] : [_gameTransform];
 
         return new ZipFileSystem(new DirectFileSystem(), ReportError, transforms);
     }
